@@ -17,7 +17,13 @@ It follows the [Agent Skills](https://agentskills.io) format: one `SKILL.md`, no
 
 ## Install
 
-For Claude Code, clone it into your personal skills folder:
+With the [skills CLI](https://skills.sh/docs/cli):
+
+```bash
+npx skills add aminmirr/working-with-prefect
+```
+
+Or, for Claude Code, clone it into your personal skills folder:
 
 ```bash
 git clone https://github.com/aminmirr/working-with-prefect.git ~/.claude/skills/working-with-prefect
