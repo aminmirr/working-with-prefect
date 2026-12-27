@@ -1,6 +1,7 @@
 ---
 name: working-with-prefect
 description: Use when writing, testing, running or debugging Python code that imports prefect (flows, tasks, a command-line main() or argparse options that start a flow, environment variables or paths a flow needs, pytest tests of flows, conftest, Prefect server or dashboard, PREFECT_HOME, prefect.db, run logs, reports, telemetry on an offline machine, final run state, cache_policy), or when a Prefect run or test prints "Logging error", "I/O operation on closed file", {"detail":"Not Found"}, "database or disk is full", "Starting temporary server", "EventsWorker - Still processing items", "Failed to send telemetry", or a ConnectionResetError at exit.
+license: MIT
 ---
 
 # Working with Prefect
