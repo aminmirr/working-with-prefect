@@ -1,6 +1,6 @@
 ---
 name: working-with-prefect
-description: Use when writing, testing, running or debugging Python code that imports prefect (flows, tasks, pytest tests of flows, conftest, Prefect server or dashboard, PREFECT_HOME, prefect.db, run logs, reports, telemetry on an offline machine, final run state, cache_policy), or when a Prefect run or test prints "Logging error", "I/O operation on closed file", {"detail":"Not Found"}, "database or disk is full", "Starting temporary server", "Failed to send telemetry", or a ConnectionResetError at exit.
+description: Use when writing, testing, running or debugging Python code that imports prefect (flows, tasks, a command-line main() or argparse options that start a flow, environment variables or paths a flow needs, pytest tests of flows, conftest, Prefect server or dashboard, PREFECT_HOME, prefect.db, run logs, reports, telemetry on an offline machine, final run state, cache_policy), or when a Prefect run or test prints "Logging error", "I/O operation on closed file", {"detail":"Not Found"}, "database or disk is full", "Starting temporary server", "Failed to send telemetry", or a ConnectionResetError at exit.
 ---
 
 # Working with Prefect
@@ -33,6 +33,7 @@ When the code does this, use this. Details are in the sections below.
 
 | The code needs to... | Documented mechanism |
 |---|---|
+| be started by a person from a terminal | the `main()` recipe in "Command-line entry point" |
 | run flows in pytest | session-scoped autouse fixture with `prefect_test_harness()` in `conftest.py` |
 | unit-test a task or flow body without the engine | `my_task.fn(...)` inside `disable_run_logger()` |
 | show runs in a dashboard | `prefect server start` and `PREFECT_API_URL` pointing at it |
@@ -43,6 +44,65 @@ When the code does this, use this. Details are in the sections below.
 | leave a report a person reads later | `create_markdown_artifact` / `create_table_artifact` with a `key` |
 | pass a DB connection or other unhashable value into a task | `@task(cache_policy=NO_CACHE)` |
 | run on a machine with no internet | `PREFECT_SERVER_ANALYTICS_ENABLED=false` and `DO_NOT_TRACK=1` |
+
+## Command-line entry point
+
+Every flow that a person starts from a terminal gets this, whether or not the request
+mentions the terminal, typos or errors. A person will mistype an option, forget an
+environment variable, or pass a value in the wrong format. Anything checked inside the
+flow or a task is checked only after Prefect has started its temporary server: the
+person gets ERROR lines, a traceback or a failed run, and steps before the check may
+already have done work. Checked in `main()`, the same mistake costs one line and nothing runs.
+
+`main()` is these parts, in this order:
+
+1. **Parse.** One `argparse` parser. A fixed set of names: `choices=` (with `metavar=`
+   to keep the usage line short). A value with a format or range: `type=` with a small
+   function that raises `argparse.ArgumentTypeError`. Every option a value can be derived
+   for gets a default; derive it (for example the previous month from the month given).
+2. **Check the environment.** Every environment variable, folder, file and connection
+   setting the run will need, before the flow call. On a problem: `ap.error("...")`
+   (one line, exit code 2), naming what is missing and how to set it.
+3. **Run.** `state = my_flow(..., return_state=True)`.
+4. **Close.** A short summary at the end: the outcome, what failed, and the exact command
+   to type next. Then `sys.exit(1 if state.is_failed() else 0)`.
+
+Keep the command surface small: one entry command, few options, names that read like
+the task. Each extra option or form of the command is one more way to type it wrong.
+Give a `--list` when an option takes names the person cannot guess.
+
+```python
+def jalali_month(text: str) -> int:
+    ym = int(text) if text.isdigit() else 0
+    if not (140001 <= ym <= 149912 and 1 <= ym % 100 <= 12):
+        raise argparse.ArgumentTypeError(f"not a Jalali month YYYYMM: {text!r}")
+    return ym
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="monthly ETL")
+    ap.add_argument("--month", type=jalali_month, required=True, help="Jalali month YYYYMM")
+    ap.add_argument("--start-from", choices=STEPS, metavar="STEP", help="resume here (see --list)")
+    ap.add_argument("--list", action="store_true", help="print the step names and exit")
+    a = ap.parse_args(argv)
+    if a.list:
+        print("\n".join(STEPS))
+        return
+    out = os.environ.get("ETL_OUT", "").strip()
+    if not out:   # checked here, not in a task: no server start, no half-done run
+        ap.error("ETL_OUT is not set: setx ETL_OUT <folder>, then open a new terminal")
+    state = monthly(a.month, a.start_from, out, return_state=True)
+    sys.exit(1 if state.is_failed() else 0)
+```
+
+- The flow may keep its own checks (or `Literal` type hints) for callers that skip
+  `main()`, such as tests or deployments. They do not replace step 1 and 2: Prefect's
+  parameter validation also runs after the temporary server starts (seen on 3.9.8:
+  ERROR log, `ParameterTypeError`, failed run).
+- Pass what `main()` checked into the flow as parameters (`out` above), so the flow
+  does not read the environment a second time.
+- `ArgumentParser(suggest_on_error=True)` ("maybe you meant ...") exists only from
+  Python 3.14. Check the Python version of the machine that runs the flow first.
 
 ## Tests: `prefect_test_harness` in conftest.py
 
@@ -160,6 +220,8 @@ the code as your own, with the reason.
 
 - Output that looks like an error after a green test run or a finished flow: a
   documented mechanism was skipped. Find it; do not explain the message away.
+- A flow or task that reads an environment variable, a path or a command-line value it
+  could have been handed by `main()` after a check there.
 - A setting name written from memory and not checked against `prefect config view` or the docs.
 - Your own code for something in the Touchpoints table: a logging filter, a timing CSV,
   a report file only, a cleanup script for `prefect.db`.
