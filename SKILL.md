@@ -1,6 +1,6 @@
 ---
 name: working-with-prefect
-description: Use when writing, testing, running or debugging Python code that imports prefect (flows, tasks, a command-line main() or argparse options that start a flow, environment variables or paths a flow needs, pytest tests of flows, conftest, Prefect server or dashboard, PREFECT_HOME, prefect.db, run logs, reports, telemetry on an offline machine, final run state, cache_policy), or when a Prefect run or test prints "Logging error", "I/O operation on closed file", {"detail":"Not Found"}, "database or disk is full", "Starting temporary server", "Failed to send telemetry", or a ConnectionResetError at exit.
+description: Use when writing, testing, running or debugging Python code that imports prefect (flows, tasks, a command-line main() or argparse options that start a flow, environment variables or paths a flow needs, pytest tests of flows, conftest, Prefect server or dashboard, PREFECT_HOME, prefect.db, run logs, reports, telemetry on an offline machine, final run state, cache_policy), or when a Prefect run or test prints "Logging error", "I/O operation on closed file", {"detail":"Not Found"}, "database or disk is full", "Starting temporary server", "EventsWorker - Still processing items", "Failed to send telemetry", or a ConnectionResetError at exit.
 ---
 
 # Working with Prefect
@@ -150,6 +150,22 @@ def prefect_test_fixture():
 - Dashboard: run `prefect server start` in its own terminal (UI at `http://127.0.0.1:4200`),
   and point the flow process at it: `prefect config set PREFECT_API_URL=http://127.0.0.1:4200/api`
   (profile) or the environment variable `PREFECT_API_URL`.
+
+## "EventsWorker - Still processing items" at exit
+
+- `EventsWorker` is the client thread that sends state-change events to the API. At
+  process exit it drains its queue and logs this WARNING (every 4 s) while items remain.
+  Source: `prefect/_internal/concurrency/services.py`.
+- With the **temporary** server, most run history is lost: the server stops before it
+  has stored what it received. Measured on 3.9.8, Windows, a 20-task flow, 3 runs:
+  2 to 5 of 20 task runs in `prefect.db`. "A few last events" understates it.
+- With a **dedicated** server (`prefect server start` + `PREFECT_API_URL`) the warning
+  still appears, and nothing is lost: 60 of 60 task runs, 3 states each. The warning
+  alone is not a sign of loss.
+- The flow's own work, its final state and the exit code are not affected.
+- So: if run history or the dashboard matters, the answer is a dedicated server, not a
+  logging filter. To check a claim about loss, count rows in `task_run` and
+  `task_run_state` in `<PREFECT_HOME>/prefect.db` after the run; do not judge from the log.
 
 ## Database: location, disk full, old runs
 
