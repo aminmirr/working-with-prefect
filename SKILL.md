@@ -101,8 +101,16 @@ def main(argv=None):
   ERROR log, `ParameterTypeError`, failed run).
 - Pass what `main()` checked into the flow as parameters (`out` above), so the flow
   does not read the environment a second time.
-- `ArgumentParser(suggest_on_error=True)` ("maybe you meant ...") exists only from
-  Python 3.14. Check the Python version of the machine that runs the flow first.
+- A mistyped name gets a "did you mean" hint. Which form depends on the lowest Python
+  that will run the flow. Read `requires-python` in `pyproject.toml` and, when you can,
+  `python --version` of the venv that runs it. If the two differ, use the lower one.
+  If neither tells you, assume below 3.14.
+  - 3.14 or later: `ArgumentParser(suggest_on_error=True)`. It is a new parameter and
+    raises `TypeError` on older Pythons.
+  - below 3.14: drop `choices` and use a `type=` function that checks membership and
+    raises `argparse.ArgumentTypeError` with `difflib.get_close_matches(text, STEPS, n=1)`
+    in the message, for example `unknown step 'load_ordres', did you mean 'load_orders'? (see --list)`.
+  - Say in the report which Python you found and which form you used.
 
 ## Tests: `prefect_test_harness` in conftest.py
 
